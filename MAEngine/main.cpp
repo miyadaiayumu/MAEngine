@@ -29,6 +29,9 @@
 #include"base/DirectXCommon.h"
 #include"base/Logger.h"
 #include"utility/StringUtility.h"
+#include"base/TextureManager.h"
+#include"2d/SpriteCommon.h"
+#include"2d/Sprite.h"
 
 #ifdef USE_IMGUI
 #include"externals/imgui/imgui.h"
@@ -224,10 +227,6 @@ struct TransformationMatrix {
 	Matrix4x4 World;
 };
 
-// ================================================================
-// エフェクト(マスタースパーク風ビーム + 着弾火花)用
-// 既存の Particle シェーダー / RootSignature をそのまま使う
-// ================================================================
 struct FxMaterial {
 	Microsoft::WRL::ComPtr<ID3D12Resource> resource;
 	Material* data = nullptr;
@@ -663,6 +662,11 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	ID3D12GraphicsCommandList* commandList = dxCommon->GetCommandList();
 	ID3D12DescriptorHeap* srvDescriptorHeap = dxCommon->GetSrvDescriptorHeap();
 	const uint32_t descriptorSizeSRV = dxCommon->GetDescriptorSizeSRV();
+
+	// テクスチャ一括管理・スプライト共通部の初期化
+	TextureManager::GetInstance()->Initialize(dxCommon.get());
+	std::unique_ptr<SpriteCommon> spriteCommon = std::make_unique<SpriteCommon>();
+	spriteCommon->Initialize(dxCommon.get());
 
 	// XAudio2の初期化
 	Microsoft::WRL::ComPtr<IXAudio2> xAudio2;
@@ -1179,16 +1183,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	std::memcpy(vertexData, planeVertices.data(), sizeof(VertexData) * planeVertices.size());
 	vertexResource->Unmap(0, nullptr);
 
-	// --- スプライト用マテリアル ---
-	Microsoft::WRL::ComPtr<ID3D12Resource> materialResourceSprite;
-	materialResourceSprite = dxCommon->CreateBufferResource((sizeof(Material) + 0xff) & ~0xff);
-
-	Material* materialDataSprite = nullptr;
-	materialResourceSprite->Map(0, nullptr, reinterpret_cast<void**>(&materialDataSprite));
-	materialDataSprite->color = { 1.0f, 1.0f, 1.0f, 1.0f };
-	materialDataSprite->enableLighting = false;
-	materialDataSprite->uvTransform = MakeIdentity4x4();
-
 	// --- OBJモデル用マテリアル（重複していた宣言をここに集約） ---
 	Microsoft::WRL::ComPtr<ID3D12Resource> materialResource;
 	materialResource = dxCommon->CreateBufferResource((sizeof(Material) + 0xff) & ~0xff);
@@ -1208,17 +1202,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	wvpResource->Map(0, nullptr, reinterpret_cast<void**>(&wvpData));
 	wvpData->WVP = MakeIdentity4x4();
 	wvpData->World = MakeIdentity4x4();
-
-	Microsoft::WRL::ComPtr<ID3D12Resource> vertexResourceSprite;
-	vertexResourceSprite = dxCommon->CreateBufferResource(sizeof(VertexData) * 6);
-
-	D3D12_VERTEX_BUFFER_VIEW vertexBufferViewSprite{};
-	vertexBufferViewSprite.BufferLocation = vertexResourceSprite->GetGPUVirtualAddress();
-	vertexBufferViewSprite.SizeInBytes = sizeof(VertexData) * 6;
-	vertexBufferViewSprite.StrideInBytes = sizeof(VertexData);
-
-	VertexData* vertexDataSprite = nullptr;
-	vertexResourceSprite->Map(0, nullptr, reinterpret_cast<void**>(&vertexDataSprite));
 
 	Microsoft::WRL::ComPtr<ID3D12Resource> modelMaterialResource;
 	modelMaterialResource = dxCommon->CreateBufferResource((sizeof(Material) + 0xff) & ~0xff);
@@ -1261,45 +1244,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 	// モデル操作用のTransform定義（これをメインループの手前に追加）
 	Transform modelTransform{ { 1.0f, 1.0f, 1.0f },{ 0.0f, 0.0f, 0.0f },{ 0.0f, 0.0f, 0.0f } };
-
-	// --- スプライト用頂点データ（単位サイズ化） ---
-	vertexDataSprite[0].position = { 0.0f, 1.0f, 0.0f, 1.0f }; // 左下
-	vertexDataSprite[0].texcoord = { 0.0f, 1.0f };
-	vertexDataSprite[0].normal = { 0.0f, 0.0f, -1.0f };
-
-	vertexDataSprite[1].position = { 0.0f, 0.0f, 0.0f, 1.0f }; // 左上
-	vertexDataSprite[1].texcoord = { 0.0f, 0.0f };
-	vertexDataSprite[1].normal = { 0.0f, 0.0f, -1.0f };
-
-	vertexDataSprite[2].position = { 1.0f, 1.0f, 0.0f, 1.0f }; // 右下
-	vertexDataSprite[2].texcoord = { 1.0f, 1.0f };
-	vertexDataSprite[2].normal = { 0.0f, 0.0f, -1.0f };
-
-	vertexDataSprite[3].position = { 0.0f, 0.0f, 0.0f, 1.0f }; // 左上
-	vertexDataSprite[3].texcoord = { 0.0f, 0.0f };
-	vertexDataSprite[3].normal = { 0.0f, 0.0f, -1.0f };
-
-	vertexDataSprite[4].position = { 1.0f, 0.0f, 0.0f, 1.0f }; // 右上
-	vertexDataSprite[4].texcoord = { 1.0f, 0.0f };
-	vertexDataSprite[4].normal = { 0.0f, 0.0f, -1.0f };
-
-	vertexDataSprite[5].position = { 1.0f, 1.0f, 0.0f, 1.0f }; // 右下
-	vertexDataSprite[5].texcoord = { 1.0f, 1.0f };
-	vertexDataSprite[5].normal = { 0.0f, 0.0f, -1.0f };
-
-	Microsoft::WRL::ComPtr<ID3D12Resource> indexResourceSprite;
-	indexResourceSprite = dxCommon->CreateBufferResource(sizeof(uint32_t) * 6);
-
-	uint32_t* indexDataSprite = nullptr;
-	indexResourceSprite->Map(0, nullptr, reinterpret_cast<void**>(&indexDataSprite));
-	indexDataSprite[0] = 0; indexDataSprite[1] = 1; indexDataSprite[2] = 2;
-	indexDataSprite[3] = 1; indexDataSprite[4] = 3; indexDataSprite[5] = 2;
-	indexResourceSprite->Unmap(0, nullptr);
-
-	D3D12_INDEX_BUFFER_VIEW indexBufferViewSprite{};
-	indexBufferViewSprite.BufferLocation = indexResourceSprite->GetGPUVirtualAddress();
-	indexBufferViewSprite.SizeInBytes = sizeof(uint32_t) * 6;
-	indexBufferViewSprite.Format = DXGI_FORMAT_R32_UINT;
 
 	Microsoft::WRL::ComPtr<ID3D12Resource> directionalLightResource;
 	directionalLightResource = dxCommon->CreateBufferResource(sizeof(DirectionalLight));
@@ -1385,13 +1329,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	io.Fonts->Build();
 #endif
 
-	Microsoft::WRL::ComPtr<ID3D12Resource> transformationMatrixResourceSprite;
-	transformationMatrixResourceSprite = dxCommon->CreateBufferResource(256);
-
-	Matrix4x4* transformationMatrixDataSprite = nullptr;
-	transformationMatrixResourceSprite->Map(0, nullptr, reinterpret_cast<void**>(&transformationMatrixDataSprite));
-	*transformationMatrixDataSprite = MakeIdentity4x4();
-
 	// --- 球体専用のマテリアルリソース作成 ---
 	Microsoft::WRL::ComPtr<ID3D12Resource> materialResourceSphere;
 	materialResourceSphere = dxCommon->CreateBufferResource((sizeof(Material) + 0xff) & ~0xff);
@@ -1406,37 +1343,33 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	// --- 各物体の初期位置設定（重なりを防ぐために左右に配置）
 	Transform sphereTransform{ { 1.0f, 1.0f, 1.0f },{ 0.0f, 0.0f, 0.0f },{ -1.2f, 0.0f, 0.0f } }; // 球体 (左に1.2)
 
-	// 2D Sprite (画面左上付近に配置)
-	Transform transformSprite{ { 200.0f, 200.0f, 1.0f },{ 0.0f, 0.0f, 0.0f },{ 100.0f, 100.0f, 0.0f } };
-	Transform uvTransformSprite{ { 1.0f, 1.0f, 1.0f },{ 0.0f, 0.0f, 0.0f },{ 0.0f, 0.0f, 0.0f } };
+	// 2D Sprite（クラス化）: 同じ画像でも TextureManager が1回しか読み込まない
+	std::unique_ptr<Sprite> sprite = std::make_unique<Sprite>();
+	sprite->Initialize(spriteCommon.get(), "resources/uvChecker.png");
+	float spritePosition[2] = { 100.0f, 100.0f };
+	float spriteSize[2] = { 200.0f, 200.0f };
+	float spriteRotation = 0.0f;
+	float spriteColor[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	float spriteTexLeftTop[2] = { 0.0f, 0.0f };
+	float spriteTexSize[2] = { sprite->GetTextureSize()[0], sprite->GetTextureSize()[1] };
+
+	float spriteAnchor[2] = { 0.0f, 0.0f };
+	bool spriteFlipX = false;
+	bool spriteFlipY = false;
+	bool spriteUseFence = false; // テクスチャ切り替えデモ用
+
+	// 2枚目: 別のテクスチャを使う（スプライトごとにテクスチャを使い分けられる）
+	std::unique_ptr<Sprite> sprite2 = std::make_unique<Sprite>();
+	sprite2->Initialize(spriteCommon.get(), "resources/fence.png");
+	sprite2->SetPosition(400.0f, 100.0f);
+	// 初期サイズはテクスチャのサイズ。大きすぎる場合だけ縮める
+	sprite2->SetSize(sprite2->GetTextureSize()[0] * 0.5f, sprite2->GetTextureSize()[1] * 0.5f);
 
 	Microsoft::WRL::ComPtr<ID3D12Resource> wvpResourceSphere;
 	wvpResourceSphere = dxCommon->CreateBufferResource(256);
 
 	TransformationMatrix* wvpDataSphere = nullptr;
 	wvpResourceSphere->Map(0, nullptr, reinterpret_cast<void**>(&wvpDataSphere));
-
-	DirectX::ScratchImage mipImagesSpriteDefault = LoadTexture("resources/uvChecker.png");
-
-	// --- スプライト用テクスチャの作成と転送 (UploadTextureData を使用) ---
-	Microsoft::WRL::ComPtr<ID3D12Resource> textureResourceSprite;
-	textureResourceSprite = dxCommon->CreateTextureResource(mipImagesSpriteDefault.GetMetadata());
-
-	Microsoft::WRL::ComPtr<ID3D12Resource> intermediateResourceSprite;
-	intermediateResourceSprite = dxCommon->UploadTextureData(textureResourceSprite.Get(), mipImagesSpriteDefault);
-
-	// --- スプライト用 SRV の作成 ---
-	D3D12_CPU_DESCRIPTOR_HANDLE srvHandleCPUSprite = DirectXCommon::GetCPUDescriptorHandle(srvDescriptorHeap, descriptorSizeSRV, 2);
-	D3D12_GPU_DESCRIPTOR_HANDLE srvHandleGPUSprite = DirectXCommon::GetGPUDescriptorHandle(srvDescriptorHeap, descriptorSizeSRV, 2);
-
-	// SRVのDescを設定（スプライト用のフォーマット・MipLevelsを使用）
-	D3D12_SHADER_RESOURCE_VIEW_DESC srvDescSprite{};
-	srvDescSprite.Format = mipImagesSpriteDefault.GetMetadata().format;
-	srvDescSprite.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	srvDescSprite.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-	srvDescSprite.Texture2D.MipLevels = static_cast<UINT>(mipImagesSpriteDefault.GetMetadata().mipLevels);
-
-	device->CreateShaderResourceView(textureResourceSprite.Get(), &srvDescSprite, srvHandleCPUSprite);
 
 	// フェンス用テクスチャの読み込みとSRV作成
 	DirectX::ScratchImage mipImagesFence = LoadTexture("resources/fence.png");
@@ -1806,14 +1739,25 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 		// 3. スプライト (Sprite) - 初期状態は閉じる (0 を指定)
 		if (ImGui::TreeNodeEx("Object (Sprite)", 0)) {
-			ImGui::SliderFloat3("Translate##Sprite", &transformSprite.translate.x, -500.0f, 1280.0f);
-			ImGui::SliderFloat3("Rotate##Sprite", &transformSprite.rotate.x, -3.14f, 3.14f);
-			ImGui::SliderFloat3("Scale##Sprite", &transformSprite.scale.x, 1.0f, 1000.0f);
-
-			if (ImGui::TreeNode("UV Transform##Sprite")) {
-				ImGui::SliderFloat2("UV Translate", &uvTransformSprite.translate.x, -10.0f, 10.0f);
-				ImGui::SliderFloat("UV Rotate", &uvTransformSprite.rotate.z, -3.14f, 3.14f);
-				ImGui::SliderFloat2("UV Scale", &uvTransformSprite.scale.x, 0.1f, 10.0f);
+			ImGui::SliderFloat2("Position##Sprite", spritePosition, -500.0f, 1280.0f);
+			ImGui::SliderFloat2("Size##Sprite", spriteSize, 1.0f, 1000.0f);
+			ImGui::SliderFloat("Rotate##Sprite", &spriteRotation, -3.14f, 3.14f);
+			ImGui::ColorEdit4("Color##Sprite", spriteColor);
+			ImGui::SliderFloat2("Anchor##Sprite", spriteAnchor, 0.0f, 1.0f);
+			ImGui::Checkbox("FlipX##Sprite", &spriteFlipX);
+			ImGui::SameLine();
+			ImGui::Checkbox("FlipY##Sprite", &spriteFlipY);
+			// テクスチャの使い分け（TextureManager が管理。初回のみ読み込み）
+			if (ImGui::Checkbox("Use fence.png##Sprite", &spriteUseFence)) {
+				sprite->SetTexture(spriteUseFence ? "resources/fence.png" : "resources/uvChecker.png");
+				spriteTexLeftTop[0] = sprite->GetTextureLeftTop()[0];
+				spriteTexLeftTop[1] = sprite->GetTextureLeftTop()[1];
+				spriteTexSize[0] = sprite->GetTextureSize()[0];
+				spriteTexSize[1] = sprite->GetTextureSize()[1];
+			}
+			if (ImGui::TreeNode("Texture Crop##Sprite")) {
+				ImGui::SliderFloat2("LeftTop (px)", spriteTexLeftTop, 0.0f, 1024.0f);
+				ImGui::SliderFloat2("Size (px)", spriteTexSize, 1.0f, 1024.0f);
 				ImGui::TreePop();
 			}
 			ImGui::TreePop();
@@ -2082,18 +2026,18 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		modelWvpData->WVP = Matrix4x4::Multiply(worldMatrixModel, viewProjectionMatrix);
 		modelWvpData->World = worldMatrixModel;
 
-		// --- スプライトの行列計算（そのまま残す） ---
-		Matrix4x4 worldMatrixSprite = Matrix4x4::MakeAffineMatrix(transformSprite.scale, transformSprite.rotate, transformSprite.translate);
-		Matrix4x4 viewMatrixSprite = MakeIdentity4x4();
-		Matrix4x4 projectionMatrixSprite = Matrix4x4::MakeOrthographicMatrix(0.0f, 0.0f, float(WinApp::kClientWidth), float(WinApp::kClientHeight), 0.0f, 100.0f);
-		*transformationMatrixDataSprite = Matrix4x4::Multiply(worldMatrixSprite, Matrix4x4::Multiply(viewMatrixSprite, projectionMatrixSprite));
-
-		Matrix4x4 uvScaleMat = Matrix4x4::MakeScaleMatrix(uvTransformSprite.scale);
-		Matrix4x4 uvRotMat = Matrix4x4::MakeRotateZMatrix(uvTransformSprite.rotate.z);
-		Matrix4x4 uvTransMat = Matrix4x4::MakeTranslateMatrix(uvTransformSprite.translate);
-		Matrix4x4 uvTransformMatrix = Matrix4x4::Multiply(uvScaleMat, Matrix4x4::Multiply(uvRotMat, uvTransMat));
-
-		materialDataSprite->uvTransform = uvTransformMatrix;
+		// --- スプライトの更新 ---
+		sprite->SetPosition(spritePosition[0], spritePosition[1]);
+		sprite->SetSize(spriteSize[0], spriteSize[1]);
+		sprite->SetRotation(spriteRotation);
+		sprite->SetColor(spriteColor[0], spriteColor[1], spriteColor[2], spriteColor[3]);
+		sprite->SetAnchorPoint(spriteAnchor[0], spriteAnchor[1]);
+		sprite->SetFlipX(spriteFlipX);
+		sprite->SetFlipY(spriteFlipY);
+		sprite->SetTextureLeftTop(spriteTexLeftTop[0], spriteTexLeftTop[1]);
+		sprite->SetTextureSize(spriteTexSize[0], spriteTexSize[1]);
+		sprite->Update();
+		sprite2->Update();
 
 #ifdef USE_IMGUI
 		ImGui::Render();
@@ -2201,15 +2145,9 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 		// --- スプライト (Sprite) の描画 ---
 		if (enableSpriteDraw) {
-			commandList->SetGraphicsRootConstantBufferView(0, materialResourceSprite->GetGPUVirtualAddress());
-			commandList->SetGraphicsRootConstantBufferView(1, transformationMatrixResourceSprite->GetGPUVirtualAddress());
-			commandList->SetGraphicsRootDescriptorTable(2, srvHandleGPUSprite);
-
-			commandList->IASetVertexBuffers(0, 1, &vertexBufferViewSprite);
-			commandList->IASetIndexBuffer(&indexBufferViewSprite);
-			commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-
-			commandList->DrawIndexedInstanced(6, 1, 0, 0, 0);
+			spriteCommon->CommonDrawSetting();
+			sprite->Draw();
+			sprite2->Draw();
 		}
 
 #ifdef USE_IMGUI
@@ -2218,6 +2156,9 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 		// 描画後処理（Present・GPU待ち・FPS固定まで）
 		dxCommon->PostDraw();
+
+		// 転送完了後に、テクスチャ転送用の中間リソースを解放（読み込みが無いフレームでは何もしない）
+		TextureManager::GetInstance()->ReleaseIntermediateResources();
 	}
 
 	// ========================
@@ -2236,7 +2177,11 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	ImGui::DestroyContext();
 #endif
 
-	// 破棄順を明示する（Input → DirectXCommon → WinApp）
+	// 破棄順を明示する（Sprite → TextureManager → Input → DirectXCommon → WinApp）
+	sprite.reset();
+	sprite2.reset();
+	spriteCommon.reset();
+	TextureManager::GetInstance()->Finalize();
 	input.reset();
 
 	// DirectX基盤の解放（ComPtrのメンバは自動でReleaseされる）

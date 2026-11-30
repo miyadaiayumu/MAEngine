@@ -93,6 +93,15 @@
     <ClCompile Include="utility\StringUtility.cpp">
       <Filter>ソース ファイル\engine\utility</Filter>
     </ClCompile>
+    <ClCompile Include="2d\Sprite.cpp">
+      <Filter>ソース ファイル\engine\2d</Filter>
+    </ClCompile>
+    <ClCompile Include="2d\SpriteCommon.cpp">
+      <Filter>ソース ファイル\engine\2d</Filter>
+    </ClCompile>
+    <ClCompile Include="base\TextureManager.cpp">
+      <Filter>ソース ファイル\engine\base</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="resources\shaders\Object3d.PS.hlsl">
@@ -156,6 +165,15 @@
     </ClInclude>
     <ClInclude Include="math\Vector3.h">
       <Filter>ソース ファイル\engine\math</Filter>
+    </ClInclude>
+    <ClInclude Include="2d\Sprite.h">
+      <Filter>ソース ファイル\engine\2d</Filter>
+    </ClInclude>
+    <ClInclude Include="2d\SpriteCommon.h">
+      <Filter>ソース ファイル\engine\2d</Filter>
+    </ClInclude>
+    <ClInclude Include="base\TextureManager.h">
+      <Filter>ソース ファイル\engine\base</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
