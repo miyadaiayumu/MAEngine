@@ -6,6 +6,10 @@
 
 class SpriteCommon;
 
+// 1枚のスプライト（2D画像）
+// ・座標、サイズ、回転、色をスプライトごとに指定できる
+// ・テクスチャは TextureManager が一括管理（同じ画像なら読み込みは1回だけ）
+// ・テクスチャの一部だけを切り取って表示できる（SetTextureLeftTop / SetTextureSize）
 class Sprite {
 public:
 	// 2D用の頂点データ（位置は x,y のみ。main.cpp 側の型と衝突しないよう float で持つ）
@@ -29,13 +33,34 @@ public:
 	void SetRotation(float radian) { rotation_ = radian; }
 	void SetColor(float r, float g, float b, float a);
 	// 画像のどこを基準点にするか（0,0=左上 / 0.5,0.5=中心 / 1,1=右下）
-	void SetAnchorPoint(float x, float y) { anchor_[0] = x; anchor_[1] = y; }
-	void SetFlipX(bool flip) { isFlipX_ = flip; }
-	void SetFlipY(bool flip) { isFlipY_ = flip; }
+	// ※ 頂点に影響する項目（アンカー・反転・切り取り）は、値が変わったときだけ頂点バッファを更新する
+	void SetAnchorPoint(float x, float y) {
+		if (anchor_[0] == x && anchor_[1] == y) { return; }
+		anchor_[0] = x; anchor_[1] = y;
+		isVertexDirty_ = true;
+	}
+	void SetFlipX(bool flip) {
+		if (isFlipX_ == flip) { return; }
+		isFlipX_ = flip;
+		isVertexDirty_ = true;
+	}
+	void SetFlipY(bool flip) {
+		if (isFlipY_ == flip) { return; }
+		isFlipY_ = flip;
+		isVertexDirty_ = true;
+	}
 
 	// ---- テクスチャの切り取り範囲（ピクセル単位）----
-	void SetTextureLeftTop(float x, float y) { textureLeftTop_[0] = x; textureLeftTop_[1] = y; }
-	void SetTextureSize(float w, float h) { textureSize_[0] = w; textureSize_[1] = h; }
+	void SetTextureLeftTop(float x, float y) {
+		if (textureLeftTop_[0] == x && textureLeftTop_[1] == y) { return; }
+		textureLeftTop_[0] = x; textureLeftTop_[1] = y;
+		isVertexDirty_ = true;
+	}
+	void SetTextureSize(float w, float h) {
+		if (textureSize_[0] == w && textureSize_[1] == h) { return; }
+		textureSize_[0] = w; textureSize_[1] = h;
+		isVertexDirty_ = true;
+	}
 
 	// テクスチャを差し替える（画像は TextureManager が管理）
 	void SetTexture(const std::string& textureFilePath);
@@ -84,6 +109,9 @@ private:
 	float anchor_[2] = { 0.0f, 0.0f };
 	bool isFlipX_ = false;
 	bool isFlipY_ = false;
+
+	// 頂点（位置・UV）の再書き込みが必要か。移動・拡縮・回転は行列側で行うので対象外
+	bool isVertexDirty_ = true;
 
 	// テクスチャ
 	uint32_t textureIndex_ = 0;

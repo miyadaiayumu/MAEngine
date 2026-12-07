@@ -32,6 +32,10 @@
 #include"base/TextureManager.h"
 #include"2d/SpriteCommon.h"
 #include"2d/Sprite.h"
+#include"3d/ModelTypes.h"
+#include"3d/ModelManager.h"
+#include"3d/Object3dCommon.h"
+#include"3d/Object3d.h"
 
 #ifdef USE_IMGUI
 #include"externals/imgui/imgui.h"
@@ -51,12 +55,6 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg
 #pragma comment(lib, "dinput8.lib")
 
 namespace fs = std::filesystem;
-
-struct Transform {
-	Vector3 scale;
-	Vector3 rotate;
-	Vector3 translate;
-};
 
 struct Particle {
 	Transform transform;
@@ -197,35 +195,13 @@ LONG WINAPI ExportDump(EXCEPTION_POINTERS* exception)
 
 // 描画切り替えフラグ
 bool enablePlaneDraw = false;   // 平面
-bool enableModelDraw = false;  // モデル
+bool enableModelDraw = false;  // モデル(旧: main.cpp 内で直接描画)
+bool enableObject3dDraw = true; // Object3d(ModelManager + Object3d)
 bool enableSphereDraw = false; // 球体
 bool enableSpriteDraw = false; // スプライト
 bool enableParticleDraw = false; // 旧パーティクル(uvChecker板ポリ10枚)
 
-struct Vector4 {
-	float x;
-	float y;
-	float z;
-	float w;
-};
-
-struct Vector2 {
-	float u;
-	float v;
-};
-
-struct Material {
-	Vector4 color;
-	int32_t enableLighting;
-	int32_t lightingType;
-	float padding[2];
-	Matrix4x4 uvTransform;
-};
-
-struct TransformationMatrix {
-	Matrix4x4 WVP;
-	Matrix4x4 World;
-};
+// Vector2 / Vector4 / Material / TransformationMatrix は 3d/ModelTypes.h に移動
 
 struct FxMaterial {
 	Microsoft::WRL::ComPtr<ID3D12Resource> resource;
@@ -313,33 +289,7 @@ struct FlameParticle {
 
 constexpr uint32_t kMaxFlame = 256;
 
-struct DirectionalLight {
-	Vector4 color;
-	Vector3 direction;
-	float intensity;
-};
-
-// 頂点構造体の定義
-struct VertexData {
-	Vector4 position;
-	Vector2 texcoord;
-	Vector3 normal;
-};
-
-struct MaterialData {
-	std::string textureFilePath;
-};
-
-// 1つのメッシュが持つデータ
-struct MeshData {
-	std::vector<VertexData> vertices;
-	MaterialData material;
-};
-
-// モデル全体（複数のメッシュやマテリアルを保持）
-struct ModelData {
-	std::vector<MeshData> meshes;
-};
+// DirectionalLight / VertexData / MaterialData / MeshData / ModelData は 3d/ModelTypes.h に移動
 
 struct MeshResource {
 	Microsoft::WRL::ComPtr<ID3D12Resource> vertexBufferResource;
@@ -667,6 +617,23 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	TextureManager::GetInstance()->Initialize(dxCommon.get());
 	std::unique_ptr<SpriteCommon> spriteCommon = std::make_unique<SpriteCommon>();
 	spriteCommon->Initialize(dxCommon.get());
+
+	// 3Dモデル一括管理・3Dオブジェクト共通部の初期化（TextureManager の後）
+	ModelManager::GetInstance()->Initialize(dxCommon.get());
+	ModelManager::GetInstance()->LoadModel("fence.obj"); // 読み込みはここで1回だけ
+	std::unique_ptr<Object3dCommon> object3dCommon = std::make_unique<Object3dCommon>();
+	object3dCommon->Initialize(dxCommon.get());
+
+	// 同じモデルを2つのオブジェクトで共有（ファイルは再読み込みしない）
+	std::unique_ptr<Object3d> object3d1 = std::make_unique<Object3d>();
+	object3d1->Initialize(object3dCommon.get());
+	object3d1->SetModel("fence.obj");
+	object3d1->SetTranslate({ -2.0f, 0.0f, 0.0f });
+
+	std::unique_ptr<Object3d> object3d2 = std::make_unique<Object3d>();
+	object3d2->Initialize(object3dCommon.get());
+	object3d2->SetModel("fence.obj");
+	object3d2->SetTranslate({ 2.0f, 0.0f, 0.0f });
 
 	// XAudio2の初期化
 	Microsoft::WRL::ComPtr<IXAudio2> xAudio2;
@@ -1453,7 +1420,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		fxKeepAlive.push_back(tex);
 		fxKeepAlive.push_back(inter);
 		return DirectXCommon::GetGPUDescriptorHandle(srvDescriptorHeap, descriptorSizeSRV, heapIndex);
-	};
+		};
 
 	D3D12_GPU_DESCRIPTOR_HANDLE texEdgeGPU = createFxTexture(LoadTexture("resources/beam_edge.png"), 5);
 	D3D12_GPU_DESCRIPTOR_HANDLE texWhiteGPU = createFxTexture(LoadTexture("resources/white.png"), 6);
@@ -1470,7 +1437,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		fx.data->padding[1] = 0.0f;
 		fx.data->uvTransform = MakeIdentity4x4();
 		return fx;
-	};
+		};
 
 	FxMaterial matBeamOuter = createFxMaterial({ 0.2f, 0.5f, 1.0f, 1.0f });  // 縁の帯(色はImGuiで変更)
 	FxMaterial matBeamMid = createFxMaterial({ 0.6f, 0.85f, 1.0f, 1.0f });   // 中間のグロー(色はImGuiで変更)
@@ -1508,7 +1475,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		device->CreateShaderResourceView(fxInstancingResource.Get(), &desc,
 			DirectXCommon::GetCPUDescriptorHandle(srvDescriptorHeap, descriptorSizeSRV, heapIndex));
 		return DirectXCommon::GetGPUDescriptorHandle(srvDescriptorHeap, descriptorSizeSRV, heapIndex);
-	};
+		};
 
 	D3D12_GPU_DESCRIPTOR_HANDLE srvBeamOuterGPU = createFxInstanceSrv(0, 1, 8);
 	D3D12_GPU_DESCRIPTOR_HANDLE srvBeamMidGPU = createFxInstanceSrv(kFxGlowOffset, kBeamGlowLayers, 9);
@@ -1537,7 +1504,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	std::mt19937 fxRandom(std::random_device{}());
 	auto randRange = [&](float minV, float maxV) {
 		return std::uniform_real_distribution<float>(minV, maxV)(fxRandom);
-	};
+		};
 	float sparkAccum = 0.0f;
 	float sparkRate = 200.0f;   // 毎秒の発生数
 	float sparkSpeed = 14.0f;
@@ -1673,6 +1640,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			ImGui::Checkbox("Draw Particles", &enableParticleDraw);
 			ImGui::Checkbox("Draw Plane", &enablePlaneDraw);
 			ImGui::Checkbox("Draw Model", &enableModelDraw);
+			ImGui::Checkbox("Draw Object3d", &enableObject3dDraw);
 			ImGui::Checkbox("Draw Sphere", &enableSphereDraw);
 			ImGui::Checkbox("Draw Sprite", &enableSpriteDraw);
 			ImGui::TreePop();
@@ -1734,6 +1702,22 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			ImGui::SliderFloat3("Translate##Sphere", &sphereTransform.translate.x, -10.0f, 10.0f);
 			ImGui::SliderFloat3("Rotate##Sphere", &sphereTransform.rotate.x, -3.14f, 3.14f);
 			ImGui::SliderFloat3("Scale##Sphere", &sphereTransform.scale.x, 0.1f, 10.0f);
+			ImGui::TreePop();
+		}
+
+		// Object3d（オブジェクトごとに座標を持つ）
+		if (ImGui::TreeNodeEx("Object3d", 0)) {
+			ImGui::SliderFloat3("Translate##Obj1", &object3d1->GetTransform().translate.x, -10.0f, 10.0f);
+			ImGui::SliderFloat3("Rotate##Obj1", &object3d1->GetTransform().rotate.x, -3.14f, 3.14f);
+			ImGui::SliderFloat3("Scale##Obj1", &object3d1->GetTransform().scale.x, 0.1f, 5.0f);
+			ImGui::Separator();
+			ImGui::SliderFloat3("Translate##Obj2", &object3d2->GetTransform().translate.x, -10.0f, 10.0f);
+			ImGui::SliderFloat3("Rotate##Obj2", &object3d2->GetTransform().rotate.x, -3.14f, 3.14f);
+			ImGui::SliderFloat3("Scale##Obj2", &object3d2->GetTransform().scale.x, 0.1f, 5.0f);
+			ImGui::Separator();
+			DirectionalLight* light = object3dCommon->GetDirectionalLight();
+			ImGui::SliderFloat3("LightDirection##Obj", &light->direction.x, -1.0f, 1.0f);
+			ImGui::SliderFloat("Intensity##Obj", &light->intensity, 0.0f, 10.0f);
 			ImGui::TreePop();
 		}
 
@@ -1816,6 +1800,10 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 		// ビュープロジェクション行列の計算 (viewProjectionMatrix の定義)
 		Matrix4x4 viewProjectionMatrix = Matrix4x4::Multiply(viewMatrix, projectionMatrix);
+
+		// 3Dオブジェクトの更新（ワールド行列・WVP の計算）
+		object3d1->Update(viewProjectionMatrix);
+		object3d2->Update(viewProjectionMatrix);
 
 		// 平面 (Plane) の行列計算
 		Matrix4x4 worldMatrix = Matrix4x4::MakeAffineMatrix(transform.scale, transform.rotate, transform.translate);
@@ -2046,7 +2034,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		dxCommon->PreDraw();
 
 		// =========================================================
-		// Particle (Instancing) の描画 [スライド12]
+		// Particle (Instancing) の描画
 		// =========================================================
 		commandList->SetPipelineState(particlePipelineState.Get());
 		commandList->SetGraphicsRootSignature(particleRootSignature.Get());
@@ -2077,11 +2065,11 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 			auto drawFx = [&](const FxMaterial& mat, D3D12_GPU_DESCRIPTOR_HANDLE instanceSrv,
 				D3D12_GPU_DESCRIPTOR_HANDLE texture, UINT instanceCount) {
-				commandList->SetGraphicsRootConstantBufferView(0, mat.resource->GetGPUVirtualAddress());
-				commandList->SetGraphicsRootDescriptorTable(1, instanceSrv);
-				commandList->SetGraphicsRootDescriptorTable(2, texture);
-				commandList->DrawInstanced(UINT(planeVertices.size()), instanceCount, 0, 0);
-			};
+					commandList->SetGraphicsRootConstantBufferView(0, mat.resource->GetGPUVirtualAddress());
+					commandList->SetGraphicsRootDescriptorTable(1, instanceSrv);
+					commandList->SetGraphicsRootDescriptorTable(2, texture);
+					commandList->DrawInstanced(UINT(planeVertices.size()), instanceCount, 0, 0);
+				};
 
 			if (beamActive) {
 				drawFx(matBeamOuter, srvBeamOuterGPU, texEdgeGPU, 1);
@@ -2143,6 +2131,13 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			}
 		}
 
+		// --- 3Dオブジェクト (Object3d) の描画 ---
+		if (enableObject3dDraw) {
+			object3dCommon->CommonDrawSetting();
+			object3d1->Draw();
+			object3d2->Draw();
+		}
+
 		// --- スプライト (Sprite) の描画 ---
 		if (enableSpriteDraw) {
 			spriteCommon->CommonDrawSetting();
@@ -2181,6 +2176,10 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	sprite.reset();
 	sprite2.reset();
 	spriteCommon.reset();
+	object3d1.reset();
+	object3d2.reset();
+	object3dCommon.reset();
+	ModelManager::GetInstance()->Finalize();
 	TextureManager::GetInstance()->Finalize();
 	input.reset();
 

@@ -155,6 +155,11 @@ copy "$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxil.dll" "$(TargetDir)dx
     <ClCompile Include="2d\Sprite.cpp" />
     <ClCompile Include="2d\SpriteCommon.cpp" />
     <ClCompile Include="3d\DebugCamera.cpp" />
+    <ClCompile Include="3d\Model.cpp" />
+    <ClCompile Include="3d\ModelCommon.cpp" />
+    <ClCompile Include="3d\ModelManager.cpp" />
+    <ClCompile Include="3d\Object3d.cpp" />
+    <ClCompile Include="3d\Object3dCommon.cpp" />
     <ClCompile Include="base\DirectXCommon.cpp" />
     <ClCompile Include="base\TextureManager.cpp" />
     <ClCompile Include="externals\imgui\imgui.cpp">
@@ -226,6 +231,12 @@ copy "$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxil.dll" "$(TargetDir)dx
     <ClInclude Include="2d\Sprite.h" />
     <ClInclude Include="2d\SpriteCommon.h" />
     <ClInclude Include="3d\DebugCamera.h" />
+    <ClInclude Include="3d\Model.h" />
+    <ClInclude Include="3d\ModelCommon.h" />
+    <ClInclude Include="3d\ModelManager.h" />
+    <ClInclude Include="3d\ModelTypes.h" />
+    <ClInclude Include="3d\Object3d.h" />
+    <ClInclude Include="3d\Object3dCommon.h" />
     <ClInclude Include="base\DirectXCommon.h" />
     <ClInclude Include="base\TextureManager.h" />
     <ClInclude Include="externals\imgui\imconfig.h" />

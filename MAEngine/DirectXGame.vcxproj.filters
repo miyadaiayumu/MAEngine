@@ -102,6 +102,21 @@
     <ClCompile Include="base\TextureManager.cpp">
       <Filter>ソース ファイル\engine\base</Filter>
     </ClCompile>
+    <ClCompile Include="3d\Object3dCommon.cpp">
+      <Filter>ソース ファイル\engine\3d</Filter>
+    </ClCompile>
+    <ClCompile Include="3d\Object3d.cpp">
+      <Filter>ソース ファイル\engine\3d</Filter>
+    </ClCompile>
+    <ClCompile Include="3d\ModelManager.cpp">
+      <Filter>ソース ファイル\engine\3d</Filter>
+    </ClCompile>
+    <ClCompile Include="3d\ModelCommon.cpp">
+      <Filter>ソース ファイル\engine\3d</Filter>
+    </ClCompile>
+    <ClCompile Include="3d\Model.cpp">
+      <Filter>ソース ファイル\engine\3d</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="resources\shaders\Object3d.PS.hlsl">
@@ -174,6 +189,24 @@
     </ClInclude>
     <ClInclude Include="base\TextureManager.h">
       <Filter>ソース ファイル\engine\base</Filter>
+    </ClInclude>
+    <ClInclude Include="3d\Object3dCommon.h">
+      <Filter>ソース ファイル\engine\3d</Filter>
+    </ClInclude>
+    <ClInclude Include="3d\Object3d.h">
+      <Filter>ソース ファイル\engine\3d</Filter>
+    </ClInclude>
+    <ClInclude Include="3d\ModelTypes.h">
+      <Filter>ソース ファイル\engine\3d</Filter>
+    </ClInclude>
+    <ClInclude Include="3d\ModelManager.h">
+      <Filter>ソース ファイル\engine\3d</Filter>
+    </ClInclude>
+    <ClInclude Include="3d\ModelCommon.h">
+      <Filter>ソース ファイル\engine\3d</Filter>
+    </ClInclude>
+    <ClInclude Include="3d\Model.h">
+      <Filter>ソース ファイル\engine\3d</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>

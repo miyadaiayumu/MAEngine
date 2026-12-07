@@ -1,6 +1,7 @@
 #include "SpriteCommon.h"
 #include "base/DirectXCommon.h"
 #include "base/Logger.h"
+#include "base/WinApp.h"
 #include "utility/StringUtility.h"
 #include <cassert>
 #include <dxcapi.h>
@@ -69,6 +70,12 @@ void SpriteCommon::Initialize(DirectXCommon* dxCommon)
 {
 	assert(dxCommon);
 	dxCommon_ = dxCommon;
+
+	// 2D 用の view * 正射影行列を1回だけ作る（左上原点・ピクセル座標）
+	Matrix4x4 view = Matrix4x4::MakeIdentity4x4();
+	Matrix4x4 projection = Matrix4x4::MakeOrthographicMatrix(
+		0.0f, 0.0f, static_cast<float>(WinApp::kClientWidth), static_cast<float>(WinApp::kClientHeight), 0.0f, 100.0f);
+	viewProjectionMatrix_ = Matrix4x4::Multiply(view, projection);
 
 	// Object3d.PS が参照するライト用バッファ（スプライトはライティング無効だが、RootParameter[3] を埋めるために必要）
 	lightResource_ = dxCommon_->CreateBufferResource(256);

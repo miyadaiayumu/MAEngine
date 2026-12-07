@@ -2,7 +2,6 @@
 #include "SpriteCommon.h"
 #include "base/DirectXCommon.h"
 #include "base/TextureManager.h"
-#include "base/WinApp.h"
 #include "math/Matrix4x4.h"
 #include "math/Vector3.h"
 #include <cassert>
@@ -86,6 +85,7 @@ void Sprite::SetTexture(const std::string& textureFilePath)
 {
 	textureIndex_ = TextureManager::GetInstance()->LoadTexture(textureFilePath);
 	AdjustTextureSize();
+	isVertexDirty_ = true; // 別テクスチャになるので UV を作り直す
 }
 
 void Sprite::SetColor(float r, float g, float b, float a)
@@ -103,41 +103,45 @@ const float* Sprite::GetColor() const
 
 void Sprite::Update()
 {
-	// ---- 頂点位置（アンカーポイントを基準にした 0〜1 の単位矩形。大きさは行列の scale で与える）----
-	float left = 0.0f - anchor_[0];
-	float right = 1.0f - anchor_[0];
-	float top = 0.0f - anchor_[1];
-	float bottom = 1.0f - anchor_[1];
-	if (isFlipX_) { std::swap(left, right); }
-	if (isFlipY_) { std::swap(top, bottom); }
+	// 頂点（位置・UV）は、アンカー・反転・切り取り・テクスチャが変わったときだけ書き換える
+	// （移動・拡縮・回転は行列側で行うので、頂点の書き換えは不要）
+	if (isVertexDirty_) {
+		// ---- 頂点位置（アンカーポイントを基準にした 0〜1 の単位矩形。大きさは行列の scale で与える）----
+		float left = 0.0f - anchor_[0];
+		float right = 1.0f - anchor_[0];
+		float top = 0.0f - anchor_[1];
+		float bottom = 1.0f - anchor_[1];
+		if (isFlipX_) { std::swap(left, right); }
+		if (isFlipY_) { std::swap(top, bottom); }
 
-	// ---- UV（ピクセル指定の切り取り範囲 → 0〜1 に変換）----
-	const DirectX::TexMetadata& metadata = TextureManager::GetInstance()->GetMetaData(textureIndex_);
-	const float texW = static_cast<float>(metadata.width);
-	const float texH = static_cast<float>(metadata.height);
-	const float texLeft = textureLeftTop_[0] / texW;
-	const float texRight = (textureLeftTop_[0] + textureSize_[0]) / texW;
-	const float texTop = textureLeftTop_[1] / texH;
-	const float texBottom = (textureLeftTop_[1] + textureSize_[1]) / texH;
+		// ---- UV（ピクセル指定の切り取り範囲 → 0〜1 に変換）----
+		const DirectX::TexMetadata& metadata = TextureManager::GetInstance()->GetMetaData(textureIndex_);
+		const float texW = static_cast<float>(metadata.width);
+		const float texH = static_cast<float>(metadata.height);
+		const float texLeft = textureLeftTop_[0] / texW;
+		const float texRight = (textureLeftTop_[0] + textureSize_[0]) / texW;
+		const float texTop = textureLeftTop_[1] / texH;
+		const float texBottom = (textureLeftTop_[1] + textureSize_[1]) / texH;
 
-	// 左下
-	vertexData_[0] = { { left, bottom }, { texLeft, texBottom }, { 0.0f, 0.0f, -1.0f } };
-	// 左上
-	vertexData_[1] = { { left, top }, { texLeft, texTop }, { 0.0f, 0.0f, -1.0f } };
-	// 右下
-	vertexData_[2] = { { right, bottom }, { texRight, texBottom }, { 0.0f, 0.0f, -1.0f } };
-	// 右上
-	vertexData_[3] = { { right, top }, { texRight, texTop }, { 0.0f, 0.0f, -1.0f } };
+		// 左下
+		vertexData_[0] = { { left, bottom }, { texLeft, texBottom }, { 0.0f, 0.0f, -1.0f } };
+		// 左上
+		vertexData_[1] = { { left, top }, { texLeft, texTop }, { 0.0f, 0.0f, -1.0f } };
+		// 右下
+		vertexData_[2] = { { right, bottom }, { texRight, texBottom }, { 0.0f, 0.0f, -1.0f } };
+		// 右上
+		vertexData_[3] = { { right, top }, { texRight, texTop }, { 0.0f, 0.0f, -1.0f } };
+
+		isVertexDirty_ = false;
+	}
 
 	// ---- 座標変換行列 ----
 	Matrix4x4 world = Matrix4x4::MakeAffineMatrix(
 		Vector3(size_[0], size_[1], 1.0f),
 		Vector3(0.0f, 0.0f, rotation_),
 		Vector3(position_[0], position_[1], 0.0f));
-	Matrix4x4 view = Matrix4x4::MakeIdentity4x4();
-	Matrix4x4 projection = Matrix4x4::MakeOrthographicMatrix(
-		0.0f, 0.0f, static_cast<float>(WinApp::kClientWidth), static_cast<float>(WinApp::kClientHeight), 0.0f, 100.0f);
-	transformationMatrixData_->WVP = Matrix4x4::Multiply(world, Matrix4x4::Multiply(view, projection));
+	// view * 正射影は全スプライト共通なので SpriteCommon が保持するものを使う
+	transformationMatrixData_->WVP = Matrix4x4::Multiply(world, spriteCommon_->GetViewProjectionMatrix());
 	transformationMatrixData_->World = world;
 }
 
