@@ -39,8 +39,8 @@ void Object3d::Draw()
 	model_->Draw();
 }
 
-void Object3d::SetModel(const std::string& filename)
+void Object3d::SetModel(const std::string& filename, const std::string& directoryPath)
 {
-	model_ = ModelManager::GetInstance()->FindModel(filename);
+	model_ = ModelManager::GetInstance()->FindModel(filename, directoryPath);
 	assert(model_ && "ModelManager::LoadModel で先に読み込んでください");
 }

@@ -33,6 +33,7 @@
 #include"2d/SpriteCommon.h"
 #include"2d/Sprite.h"
 #include"3d/ModelTypes.h"
+#include"3d/Model.h"
 #include"3d/ModelManager.h"
 #include"3d/Object3dCommon.h"
 #include"3d/Object3d.h"
@@ -195,8 +196,7 @@ LONG WINAPI ExportDump(EXCEPTION_POINTERS* exception)
 
 // 描画切り替えフラグ
 bool enablePlaneDraw = false;   // 平面
-bool enableModelDraw = false;  // モデル(旧: main.cpp 内で直接描画)
-bool enableObject3dDraw = true; // Object3d(ModelManager + Object3d)
+bool enableObject3dDraw = true;  // 3Dモデル(ModelManager + Object3d)
 bool enableSphereDraw = false; // 球体
 bool enableSpriteDraw = false; // スプライト
 bool enableParticleDraw = false; // 旧パーティクル(uvChecker板ポリ10枚)
@@ -291,16 +291,6 @@ constexpr uint32_t kMaxFlame = 256;
 
 // DirectionalLight / VertexData / MaterialData / MeshData / ModelData は 3d/ModelTypes.h に移動
 
-struct MeshResource {
-	Microsoft::WRL::ComPtr<ID3D12Resource> vertexBufferResource;
-	D3D12_VERTEX_BUFFER_VIEW vertexBufferView;
-	// 必要に応じてマテリアル用のリソースやSRVインデックスもここへ持たせる
-};
-
-struct ModelResource {
-	std::vector<MeshResource> meshes;
-};
-
 // 音声データ読み込み用構造体
 struct ChunkHeader {
 	char id[4];
@@ -355,112 +345,6 @@ void SoundPlayWave(IXAudio2* xAudio2, const SoundData& soundData) {
 
 	result = pSourceVoice->Start();
 	assert(SUCCEEDED(result));
-}
-
-MaterialData LoadMaterialTemplateFile(const std::string& directoryPath, const std::string& filename) {
-	MaterialData materialData; // 構築するデータ
-	std::string line;
-	std::ifstream file(directoryPath + "/" + filename);
-	assert(file.is_open()); // ファイルが開けなかったら止める
-
-	while (std::getline(file, line)) {
-		std::string identifier;
-		std::stringstream lineStream(line);
-		lineStream >> identifier;
-
-		// コメントや空行は飛ばす
-		if (identifier == "map_Kd") {
-			std::string textureFilename;
-			lineStream >> textureFilename;
-			// 連結してフルパスにする
-			materialData.textureFilePath = directoryPath + "/" + textureFilename;
-		}
-	}
-	return materialData;
-}
-
-ModelData LoadObjFile(const std::string& directoryPath, const std::string& filename) {
-	ModelData modelData;
-	std::vector<Vector4> positions;
-	std::vector<Vector3> normals;
-	std::vector<Vector2> texcoords;
-	std::string line;
-
-	std::ifstream file(directoryPath + "/" + filename);
-	assert(file.is_open());
-
-	// 現在構築中のメッシュ（最初は空のメッシュを一つ追加しておく）
-	modelData.meshes.emplace_back();
-	MeshData* currentMesh = &modelData.meshes.back();
-	std::string currentMaterialFilename;
-
-	while (std::getline(file, line)) {
-		std::string identifier;
-		std::stringstream lineStream(line);
-		lineStream >> identifier;
-
-		if (identifier == "v") {
-			Vector4 position;
-			lineStream >> position.x >> position.y >> position.z;
-			position.w = 1.0f;
-			position.x *= -1.0f; // X軸反転
-			positions.push_back(position);
-		} else if (identifier == "vt") {
-			Vector2 texcoord;
-			lineStream >> texcoord.u >> texcoord.v;
-			texcoord.v = 1.0f - texcoord.v; // V成分反転
-			texcoords.push_back(texcoord);
-		} else if (identifier == "vn") {
-			Vector3 normal;
-			lineStream >> normal.x >> normal.y >> normal.z;
-			normal.x *= -1.0f; // X軸反転
-			normals.push_back(normal);
-		} else if (identifier == "mtllib") {
-			std::string materialFilename;
-			lineStream >> materialFilename;
-			currentMaterialFilename = materialFilename;
-		} else if (identifier == "usemtl") {
-			std::string materialName;
-			lineStream >> materialName;
-
-			// すでに頂点が入っているメッシュであれば、新しいメッシュを切り替えて追加する
-			if (!currentMesh->vertices.empty()) {
-				modelData.meshes.emplace_back();
-				currentMesh = &modelData.meshes.back();
-				// マテリアルを引き継ぐか、新しく読み込む
-				currentMesh->material = LoadMaterialTemplateFile(directoryPath, currentMaterialFilename);
-			} else {
-				// 最初のエントリならマテリアルをロードして設定
-				currentMesh->material = LoadMaterialTemplateFile(directoryPath, currentMaterialFilename);
-			}
-		} else if (identifier == "f") {
-			VertexData triangle[3];
-			for (int32_t i = 0; i < 3; ++i) {
-				std::string vertexDefinition;
-				lineStream >> vertexDefinition;
-
-				std::stringstream vertexStream(vertexDefinition);
-				std::string indexString;
-				std::vector<int32_t> indices;
-				while (std::getline(vertexStream, indexString, '/')) {
-					indices.push_back(indexString.empty() ? 0 : std::stoi(indexString));
-				}
-
-				int32_t positionIndex = indices[0] - 1;
-				int32_t texcoordIndex = indices[1] - 1;
-				int32_t normalIndex = indices[2] - 1;
-
-				triangle[i].position = positions[positionIndex];
-				triangle[i].texcoord = texcoords[texcoordIndex];
-				triangle[i].normal = normals[normalIndex];
-			}
-			// 頂点順序を逆にして追加
-			currentMesh->vertices.push_back(triangle[2]);
-			currentMesh->vertices.push_back(triangle[1]);
-			currentMesh->vertices.push_back(triangle[0]);
-		}
-	}
-	return modelData;
 }
 
 SoundData SoundLoadWave(const char* filename) {
@@ -621,6 +505,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	// 3Dモデル一括管理・3Dオブジェクト共通部の初期化（TextureManager の後）
 	ModelManager::GetInstance()->Initialize(dxCommon.get());
 	ModelManager::GetInstance()->LoadModel("fence.obj"); // 読み込みはここで1回だけ
+	Model* fenceModel = ModelManager::GetInstance()->FindModel("fence.obj"); // ImGui でマテリアルを触る用
 	std::unique_ptr<Object3dCommon> object3dCommon = std::make_unique<Object3dCommon>();
 	object3dCommon->Initialize(dxCommon.get());
 
@@ -832,32 +717,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	hr = device->CreateGraphicsPipelineState(
 		&graphicsPipelineStateDesc,
 		IID_PPV_ARGS(&graphicsPipelineState)
-	);
-	assert(SUCCEEDED(hr));
-
-
-	// =========================================================
-	// 通常アルファブレンディング（非加算合成）用 PSO の作成
-	// =========================================================
-	D3D12_BLEND_DESC blendDescAlpha{};
-	blendDescAlpha.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-	blendDescAlpha.RenderTarget[0].BlendEnable = TRUE;
-	blendDescAlpha.RenderTarget[0].SrcBlend = D3D12_BLEND_SRC_ALPHA;
-	blendDescAlpha.RenderTarget[0].DestBlend = D3D12_BLEND_INV_SRC_ALPHA; // 通常アルファ合成
-	blendDescAlpha.RenderTarget[0].BlendOp = D3D12_BLEND_OP_ADD;
-	blendDescAlpha.RenderTarget[0].SrcBlendAlpha = D3D12_BLEND_ONE;
-	blendDescAlpha.RenderTarget[0].DestBlendAlpha = D3D12_BLEND_ZERO;
-	blendDescAlpha.RenderTarget[0].BlendOpAlpha = D3D12_BLEND_OP_ADD;
-
-	D3D12_GRAPHICS_PIPELINE_STATE_DESC graphicsPipelineStateDescFence = graphicsPipelineStateDesc;
-	graphicsPipelineStateDescFence.BlendState = blendDescAlpha;
-
-	graphicsPipelineStateDescFence.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-
-	Microsoft::WRL::ComPtr<ID3D12PipelineState> graphicsPipelineStateFence;
-	hr = device->CreateGraphicsPipelineState(
-		&graphicsPipelineStateDescFence,
-		IID_PPV_ARGS(&graphicsPipelineStateFence)
 	);
 	assert(SUCCEEDED(hr));
 
@@ -1170,48 +1029,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	wvpData->WVP = MakeIdentity4x4();
 	wvpData->World = MakeIdentity4x4();
 
-	Microsoft::WRL::ComPtr<ID3D12Resource> modelMaterialResource;
-	modelMaterialResource = dxCommon->CreateBufferResource((sizeof(Material) + 0xff) & ~0xff);
-
-	Material* modelMaterialData = nullptr;
-	modelMaterialResource->Map(0, nullptr, reinterpret_cast<void**>(&modelMaterialData));
-	modelMaterialData->color = { 1.0f, 1.0f, 1.0f, 1.0f };
-	modelMaterialData->enableLighting = true;
-	modelMaterialData->lightingType = 1;
-	modelMaterialData->uvTransform = MakeIdentity4x4();
-
-	Microsoft::WRL::ComPtr<ID3D12Resource> modelWvpResource;
-	modelWvpResource = dxCommon->CreateBufferResource(256);
-
-	TransformationMatrix* modelWvpData = nullptr;
-	modelWvpResource->Map(0, nullptr, reinterpret_cast<void**>(&modelWvpData));
-	modelWvpData->WVP = MakeIdentity4x4();
-	modelWvpData->World = MakeIdentity4x4();
-
-	// モデルの読み込みとメッシュごとの頂点バッファ生成
-	// ※ フォルダ名・ファイル名はお手元の環境に合わせて変更してください
-	ModelData modelData = LoadObjFile("resources", "fence.obj");
-	ModelResource modelResource;
-
-	for (const auto& meshData : modelData.meshes) {
-		MeshResource meshRes{};
-		meshRes.vertexBufferResource = dxCommon->CreateBufferResource(sizeof(VertexData) * meshData.vertices.size());
-
-		meshRes.vertexBufferView.BufferLocation = meshRes.vertexBufferResource->GetGPUVirtualAddress();
-		meshRes.vertexBufferView.SizeInBytes = UINT(sizeof(VertexData) * meshData.vertices.size());
-		meshRes.vertexBufferView.StrideInBytes = sizeof(VertexData);
-
-		VertexData* mappedVertexData = nullptr;
-		meshRes.vertexBufferResource->Map(0, nullptr, reinterpret_cast<void**>(&mappedVertexData));
-		std::memcpy(mappedVertexData, meshData.vertices.data(), sizeof(VertexData) * meshData.vertices.size());
-		meshRes.vertexBufferResource->Unmap(0, nullptr);
-
-		modelResource.meshes.push_back(meshRes);
-	}
-
-	// モデル操作用のTransform定義（これをメインループの手前に追加）
-	Transform modelTransform{ { 1.0f, 1.0f, 1.0f },{ 0.0f, 0.0f, 0.0f },{ 0.0f, 0.0f, 0.0f } };
-
 	Microsoft::WRL::ComPtr<ID3D12Resource> directionalLightResource;
 	directionalLightResource = dxCommon->CreateBufferResource(sizeof(DirectionalLight));
 
@@ -1338,27 +1155,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	TransformationMatrix* wvpDataSphere = nullptr;
 	wvpResourceSphere->Map(0, nullptr, reinterpret_cast<void**>(&wvpDataSphere));
 
-	// フェンス用テクスチャの読み込みとSRV作成
-	DirectX::ScratchImage mipImagesFence = LoadTexture("resources/fence.png");
-
-	Microsoft::WRL::ComPtr<ID3D12Resource> textureResourceFence;
-	textureResourceFence = dxCommon->CreateTextureResource(mipImagesFence.GetMetadata());
-
-	Microsoft::WRL::ComPtr<ID3D12Resource> intermediateResourceFence;
-	intermediateResourceFence = dxCommon->UploadTextureData(textureResourceFence.Get(), mipImagesFence);
-
-	// ディスクリプタヒープの 3 番にフェンス用 SRV を作成
-	D3D12_CPU_DESCRIPTOR_HANDLE srvHandleCPUFence = DirectXCommon::GetCPUDescriptorHandle(srvDescriptorHeap, descriptorSizeSRV, 3);
-	D3D12_GPU_DESCRIPTOR_HANDLE srvHandleGPUFence = DirectXCommon::GetGPUDescriptorHandle(srvDescriptorHeap, descriptorSizeSRV, 3);
-
-	D3D12_SHADER_RESOURCE_VIEW_DESC srvDescFence{};
-	srvDescFence.Format = mipImagesFence.GetMetadata().format;
-	srvDescFence.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	srvDescFence.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-	srvDescFence.Texture2D.MipLevels = static_cast<UINT>(mipImagesFence.GetMetadata().mipLevels);
-
-	device->CreateShaderResourceView(textureResourceFence.Get(), &srvDescFence, srvHandleCPUFence);
-
 	// =========================================================
 	// Instancing用 Resource と SRV の作成
 	// =========================================================
@@ -1420,7 +1216,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		fxKeepAlive.push_back(tex);
 		fxKeepAlive.push_back(inter);
 		return DirectXCommon::GetGPUDescriptorHandle(srvDescriptorHeap, descriptorSizeSRV, heapIndex);
-		};
+	};
 
 	D3D12_GPU_DESCRIPTOR_HANDLE texEdgeGPU = createFxTexture(LoadTexture("resources/beam_edge.png"), 5);
 	D3D12_GPU_DESCRIPTOR_HANDLE texWhiteGPU = createFxTexture(LoadTexture("resources/white.png"), 6);
@@ -1437,7 +1233,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		fx.data->padding[1] = 0.0f;
 		fx.data->uvTransform = MakeIdentity4x4();
 		return fx;
-		};
+	};
 
 	FxMaterial matBeamOuter = createFxMaterial({ 0.2f, 0.5f, 1.0f, 1.0f });  // 縁の帯(色はImGuiで変更)
 	FxMaterial matBeamMid = createFxMaterial({ 0.6f, 0.85f, 1.0f, 1.0f });   // 中間のグロー(色はImGuiで変更)
@@ -1475,7 +1271,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		device->CreateShaderResourceView(fxInstancingResource.Get(), &desc,
 			DirectXCommon::GetCPUDescriptorHandle(srvDescriptorHeap, descriptorSizeSRV, heapIndex));
 		return DirectXCommon::GetGPUDescriptorHandle(srvDescriptorHeap, descriptorSizeSRV, heapIndex);
-		};
+	};
 
 	D3D12_GPU_DESCRIPTOR_HANDLE srvBeamOuterGPU = createFxInstanceSrv(0, 1, 8);
 	D3D12_GPU_DESCRIPTOR_HANDLE srvBeamMidGPU = createFxInstanceSrv(kFxGlowOffset, kBeamGlowLayers, 9);
@@ -1504,7 +1300,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	std::mt19937 fxRandom(std::random_device{}());
 	auto randRange = [&](float minV, float maxV) {
 		return std::uniform_real_distribution<float>(minV, maxV)(fxRandom);
-		};
+	};
 	float sparkAccum = 0.0f;
 	float sparkRate = 200.0f;   // 毎秒の発生数
 	float sparkSpeed = 14.0f;
@@ -1639,7 +1435,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		if (ImGui::TreeNodeEx("Rendering Switch", ImGuiTreeNodeFlags_DefaultOpen)) {
 			ImGui::Checkbox("Draw Particles", &enableParticleDraw);
 			ImGui::Checkbox("Draw Plane", &enablePlaneDraw);
-			ImGui::Checkbox("Draw Model", &enableModelDraw);
 			ImGui::Checkbox("Draw Object3d", &enableObject3dDraw);
 			ImGui::Checkbox("Draw Sphere", &enableSphereDraw);
 			ImGui::Checkbox("Draw Sprite", &enableSpriteDraw);
@@ -1707,6 +1502,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 		// Object3d（オブジェクトごとに座標を持つ）
 		if (ImGui::TreeNodeEx("Object3d", 0)) {
+			ImGui::ColorEdit4("Color##Obj", &fenceModel->GetMaterial()->color.x);
 			ImGui::SliderFloat3("Translate##Obj1", &object3d1->GetTransform().translate.x, -10.0f, 10.0f);
 			ImGui::SliderFloat3("Rotate##Obj1", &object3d1->GetTransform().rotate.x, -3.14f, 3.14f);
 			ImGui::SliderFloat3("Scale##Obj1", &object3d1->GetTransform().scale.x, 0.1f, 5.0f);
@@ -1747,15 +1543,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			ImGui::TreePop();
 		}
 
-		// モデル (Model) - 初期状態は閉じる (0 を指定)
-		if (ImGui::TreeNodeEx("Object (Model)", 0)) {
-			ImGui::ColorEdit4("Color##Model", &modelMaterialData->color.x);
-			ImGui::SliderFloat3("Translate##Model", &modelTransform.translate.x, -10.0f, 10.0f);
-			ImGui::SliderFloat3("Rotate##Model", &modelTransform.rotate.x, -3.14f, 3.14f);
-			ImGui::SliderFloat3("Scale##Model", &modelTransform.scale.x, 0.1f, 10.0f);
-			ImGui::TreePop();
-		}
-
 		// 4. ライト (Light) - 開いておく (DefaultOpen)
 		if (ImGui::TreeNodeEx("Light", ImGuiTreeNodeFlags_DefaultOpen)) {
 			ImGui::ColorEdit4("LightColor", &directionalLightData->color.x);
@@ -1768,7 +1555,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			if (ImGui::Combo("Lighting Type", &currentLightingType, lightingItems, IM_ARRAYSIZE(lightingItems))) {
 				materialData->lightingType = currentLightingType;
 				materialDataSphere->lightingType = currentLightingType;
-				modelMaterialData->lightingType = currentLightingType;
+				fenceModel->GetMaterial()->lightingType = currentLightingType;
 			}
 
 			ImGui::TreePop();
@@ -2010,10 +1797,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		wvpDataSphere->WVP = Matrix4x4::Multiply(worldMatrixSphere, viewProjectionMatrix);
 		wvpDataSphere->World = worldMatrixSphere;
 
-		Matrix4x4 worldMatrixModel = Matrix4x4::MakeAffineMatrix(modelTransform.scale, modelTransform.rotate, modelTransform.translate);
-		modelWvpData->WVP = Matrix4x4::Multiply(worldMatrixModel, viewProjectionMatrix);
-		modelWvpData->World = worldMatrixModel;
-
 		// --- スプライトの更新 ---
 		sprite->SetPosition(spritePosition[0], spritePosition[1]);
 		sprite->SetSize(spriteSize[0], spriteSize[1]);
@@ -2065,11 +1848,11 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 			auto drawFx = [&](const FxMaterial& mat, D3D12_GPU_DESCRIPTOR_HANDLE instanceSrv,
 				D3D12_GPU_DESCRIPTOR_HANDLE texture, UINT instanceCount) {
-					commandList->SetGraphicsRootConstantBufferView(0, mat.resource->GetGPUVirtualAddress());
-					commandList->SetGraphicsRootDescriptorTable(1, instanceSrv);
-					commandList->SetGraphicsRootDescriptorTable(2, texture);
-					commandList->DrawInstanced(UINT(planeVertices.size()), instanceCount, 0, 0);
-				};
+				commandList->SetGraphicsRootConstantBufferView(0, mat.resource->GetGPUVirtualAddress());
+				commandList->SetGraphicsRootDescriptorTable(1, instanceSrv);
+				commandList->SetGraphicsRootDescriptorTable(2, texture);
+				commandList->DrawInstanced(UINT(planeVertices.size()), instanceCount, 0, 0);
+			};
 
 			if (beamActive) {
 				drawFx(matBeamOuter, srvBeamOuterGPU, texEdgeGPU, 1);
@@ -2113,22 +1896,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			commandList->IASetIndexBuffer(&indexBufferViewSphere);
 			commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 			commandList->DrawIndexedInstanced(kIndexCountSphere, 1, 0, 0, 0);
-		}
-
-		if (enableModelDraw) {
-			// フェンス描画前に非加算合成（通常アルファ）用 PSO をセット
-			commandList->SetPipelineState(graphicsPipelineStateFence.Get());
-
-			commandList->SetGraphicsRootConstantBufferView(0, modelMaterialResource->GetGPUVirtualAddress());
-			commandList->SetGraphicsRootConstantBufferView(1, modelWvpResource->GetGPUVirtualAddress());
-			commandList->SetGraphicsRootDescriptorTable(2, srvHandleGPUFence);
-			commandList->SetGraphicsRootConstantBufferView(3, directionalLightResource->GetGPUVirtualAddress());
-
-			for (size_t i = 0; i < modelResource.meshes.size(); ++i) {
-				commandList->IASetVertexBuffers(0, 1, &modelResource.meshes[i].vertexBufferView);
-				commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-				commandList->DrawInstanced(UINT(modelData.meshes[i].vertices.size()), 1, 0, 0);
-			}
 		}
 
 		// --- 3Dオブジェクト (Object3d) の描画 ---

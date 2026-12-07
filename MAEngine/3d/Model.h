@@ -2,6 +2,7 @@
 #include <d3d12.h>
 #include <wrl.h>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 #include "3d/ModelTypes.h"
@@ -32,7 +33,8 @@ private:
 	};
 
 	static ModelData LoadObjFile(const std::string& directoryPath, const std::string& filename);
-	static MaterialData LoadMaterialTemplateFile(const std::string& directoryPath, const std::string& filename);
+	// .mtl 内の全マテリアルを「newmtl の名前 → マテリアル情報」で返す
+	static std::map<std::string, MaterialData> LoadMaterialTemplateFile(const std::string& directoryPath, const std::string& filename);
 
 private:
 	ModelCommon* modelCommon_ = nullptr;

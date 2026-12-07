@@ -19,14 +19,17 @@ public:
 	void Initialize(DirectXCommon* dxCommon);
 	void Finalize();
 
-	// "fence.obj" のようなファイル名でモデルを読み込む(読み込み済みなら何もしない)
-	// directoryPath 内の filename を探す。キーは filename
+	// directoryPath 内の filename を読み込む(読み込み済みなら何もしない)
+	// キーは「directoryPath/filename」を正規化した相対パスなので、別フォルダの同名ファイルは別モデルになる
 	void LoadModel(const std::string& filename, const std::string& directoryPath = "resources");
 
-	// 読み込み済みモデルを取得。未読み込みなら nullptr
-	Model* FindModel(const std::string& filename);
+	// 読み込み済みモデルを取得。未読み込みなら nullptr(LoadModel と同じ directoryPath を渡す)
+	Model* FindModel(const std::string& filename, const std::string& directoryPath = "resources");
 
 private:
+	// "resources" + "fence.obj" → "resources/fence.obj"(区切り文字・"./" を正規化)
+	static std::string MakeKey(const std::string& filename, const std::string& directoryPath);
+
 	ModelManager() = default;
 	~ModelManager() = default;
 	ModelManager(const ModelManager&) = delete;

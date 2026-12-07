@@ -68,11 +68,14 @@ void Model::Draw()
 	}
 }
 
-MaterialData Model::LoadMaterialTemplateFile(const std::string& directoryPath, const std::string& filename)
+std::map<std::string, MaterialData> Model::LoadMaterialTemplateFile(const std::string& directoryPath, const std::string& filename)
 {
-	MaterialData materialData;
+	std::map<std::string, MaterialData> materials;
 	std::ifstream file(directoryPath + "/" + filename);
 	assert(file.is_open());
+
+	// 現在読んでいる newmtl の名前(newmtl より前に map_Kd があっても無視する)
+	std::string currentName;
 
 	std::string line;
 	while (std::getline(file, line)) {
@@ -80,13 +83,16 @@ MaterialData Model::LoadMaterialTemplateFile(const std::string& directoryPath, c
 		std::stringstream lineStream(line);
 		lineStream >> identifier;
 
-		if (identifier == "map_Kd") {
+		if (identifier == "newmtl") {
+			lineStream >> currentName;
+			materials[currentName]; // テクスチャなしのマテリアルも登録しておく
+		} else if (identifier == "map_Kd" && !currentName.empty()) {
 			std::string textureFilename;
 			lineStream >> textureFilename;
-			materialData.textureFilePath = directoryPath + "/" + textureFilename;
+			materials[currentName].textureFilePath = directoryPath + "/" + textureFilename;
 		}
 	}
-	return materialData;
+	return materials;
 }
 
 ModelData Model::LoadObjFile(const std::string& directoryPath, const std::string& filename)
@@ -101,7 +107,7 @@ ModelData Model::LoadObjFile(const std::string& directoryPath, const std::string
 
 	modelData.meshes.emplace_back();
 	MeshData* currentMesh = &modelData.meshes.back();
-	std::string currentMaterialFilename;
+	std::map<std::string, MaterialData> materials; // mtllib で読み込んだマテリアル一覧
 
 	std::string line;
 	while (std::getline(file, line)) {
@@ -126,15 +132,21 @@ ModelData Model::LoadObjFile(const std::string& directoryPath, const std::string
 			normal.x *= -1.0f;
 			normals.push_back(normal);
 		} else if (identifier == "mtllib") {
-			lineStream >> currentMaterialFilename;
+			std::string mtlFilename;
+			lineStream >> mtlFilename;
+			materials = LoadMaterialTemplateFile(directoryPath, mtlFilename);
 		} else if (identifier == "usemtl") {
 			// すでに頂点が入っているメッシュなら、新しいメッシュに切り替える
 			if (!currentMesh->vertices.empty()) {
 				modelData.meshes.emplace_back();
 				currentMesh = &modelData.meshes.back();
 			}
-			if (!currentMaterialFilename.empty()) {
-				currentMesh->material = LoadMaterialTemplateFile(directoryPath, currentMaterialFilename);
+			// usemtl の名前で、読み込み済みマテリアルから該当するものを探して適用
+			std::string materialName;
+			lineStream >> materialName;
+			auto it = materials.find(materialName);
+			if (it != materials.end()) {
+				currentMesh->material = it->second;
 			}
 		} else if (identifier == "f") {
 			VertexData triangle[3];

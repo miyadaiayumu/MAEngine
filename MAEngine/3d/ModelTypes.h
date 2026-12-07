@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -28,13 +29,18 @@ struct Transform {
 };
 
 // Object3d.PS.hlsl の Material (b0) と同じ並び
+// HLSL の cbuffer は float4x4 を 16バイト境界から配置するため、
+// lightingType(offset 20) の後ろは 8バイト(float2 相当)のパディングが必要。
+// HLSL 側も `float2 padding;` と書いて、C++ と宣言を一致させること。
 struct Material {
-	Vector4 color;
-	int32_t enableLighting;
-	int32_t lightingType;
-	float padding[2];
-	Matrix4x4 uvTransform;
+	Vector4 color;           // offset  0
+	int32_t enableLighting;  // offset 16
+	int32_t lightingType;    // offset 20
+	float padding[2];        // offset 24 (HLSL: float2 padding)
+	Matrix4x4 uvTransform;   // offset 32
 };
+static_assert(offsetof(Material, uvTransform) == 32, "Material: uvTransform は 16バイト境界(32)に置くこと");
+static_assert(sizeof(Material) == 96, "Material のサイズが HLSL の cbuffer と一致していません");
 
 // Object3d.VS.hlsl の TransformationMatrix (b0) と同じ並び
 struct TransformationMatrix {

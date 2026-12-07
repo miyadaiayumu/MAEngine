@@ -22,7 +22,8 @@ public:
 	void Draw();
 
 	// 読み込み済みモデルに切り替える(ModelManager::LoadModel 済みであること)
-	void SetModel(const std::string& filename);
+	// directoryPath は LoadModel に渡したものと同じにする(省略時は "resources")
+	void SetModel(const std::string& filename, const std::string& directoryPath = "resources");
 
 	// ---- 座標指定 ----
 	void SetScale(const Vector3& scale) { transform_.scale = scale; }
