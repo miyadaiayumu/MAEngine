@@ -32,6 +32,7 @@ public:
 	// ---- Getter（ComPtr から普通のポインタを取り出して返す）----
 	ID3D12Device* GetDevice() const { return device_.Get(); }
 	ID3D12GraphicsCommandList* GetCommandList() const { return commandList_.Get(); }
+	ID3D12CommandQueue* GetCommandQueue() const { return commandQueue_.Get(); }
 	ID3D12DescriptorHeap* GetSrvDescriptorHeap() const { return srvDescriptorHeap_.Get(); }
 	uint32_t GetDescriptorSizeSRV() const { return descriptorSizeSRV_; }
 	uint32_t GetBackBufferCount() const { return kBackBufferCount; }

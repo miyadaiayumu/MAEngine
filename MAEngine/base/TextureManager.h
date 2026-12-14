@@ -7,21 +7,19 @@
 #include "externals/DirectXTex/DirectXTex.h"
 
 class DirectXCommon;
+class SrvManager;
 
 // テクスチャを一括管理するシングルトン
 // ・同じファイルパスは1回しか読み込まない（Sprite 1枚ごとに画像を読まない）
-// ・SRVヒープの空きインデックスにSRVを作り、そのインデックスを返す
+// ・SRVの番号は SrvManager から払い出してもらう（ImGui と同じ窓口でSRVヒープを共有）
 class TextureManager {
 public:
-	// SRVヒープ内でテクスチャ用に使い始める番号
-	// （0=ImGui, 1〜20付近=main.cpp 内の既存テクスチャ/Instancing が使用済みのため、余裕を持たせて 32 から）
-	static constexpr uint32_t kSRVIndexStart = 32;
-	// 管理できるテクスチャの最大数（SRVヒープ 128 - 開始位置）
-	static constexpr uint32_t kMaxTextureCount = 128 - kSRVIndexStart;
+	// 管理できるテクスチャの最大数（SRVヒープ 128 - ImGui(1) - main.cpp直書き(16) 分に余裕を持たせる）
+	static constexpr uint32_t kMaxTextureCount = 96;
 
 	static TextureManager* GetInstance();
 
-	void Initialize(DirectXCommon* dxCommon);
+	void Initialize(DirectXCommon* dxCommon, SrvManager* srvManager);
 	void Finalize();
 
 	// テクスチャを読み込み、テクスチャ番号(textureIndex)を返す。読み込み済みなら既存の番号を返す
@@ -45,10 +43,11 @@ private:
 		std::string filePath;
 		DirectX::TexMetadata metadata;
 		Microsoft::WRL::ComPtr<ID3D12Resource> resource;
-		uint32_t srvIndex = 0;
+		uint32_t srvIndex = 0; // SrvManager から払い出された番号
 	};
 
 	DirectXCommon* dxCommon_ = nullptr;
+	SrvManager* srvManager_ = nullptr;
 	std::vector<TextureData> textureDatas_;
 	// UploadTextureData の中間リソース（転送完了まで保持）
 	std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> intermediateResources_;

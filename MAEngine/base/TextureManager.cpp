@@ -1,5 +1,6 @@
 #include "TextureManager.h"
 #include "base/DirectXCommon.h"
+#include "srvManager.h"
 #include "utility/StringUtility.h"
 #include <cassert>
 
@@ -9,10 +10,12 @@ TextureManager* TextureManager::GetInstance()
 	return &instance;
 }
 
-void TextureManager::Initialize(DirectXCommon* dxCommon)
+void TextureManager::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager)
 {
 	assert(dxCommon);
+	assert(srvManager);
 	dxCommon_ = dxCommon;
+	srvManager_ = srvManager;
 	textureDatas_.reserve(kMaxTextureCount); // 要素数の上限を確保しておく
 }
 
@@ -21,11 +24,13 @@ void TextureManager::Finalize()
 	textureDatas_.clear();
 	intermediateResources_.clear();
 	dxCommon_ = nullptr;
+	srvManager_ = nullptr;
 }
 
 uint32_t TextureManager::LoadTexture(const std::string& filePath)
 {
 	assert(dxCommon_);
+	assert(srvManager_);
 
 	// すでに読み込み済みなら、その番号を返す（二重読み込み防止）
 	for (uint32_t i = 0; i < textureDatas_.size(); ++i) {
@@ -57,21 +62,16 @@ uint32_t TextureManager::LoadTexture(const std::string& filePath)
 	textureData.filePath = filePath;
 	textureData.metadata = mipImages.GetMetadata();
 	textureData.resource = dxCommon_->CreateTextureResource(textureData.metadata);
-	textureData.srvIndex = kSRVIndexStart + textureIndex;
+	// SRVの番号は SrvManager から払い出してもらう
+	textureData.srvIndex = srvManager_->Allocate();
 
 	// 転送コマンドを積む（中間リソースは転送完了まで保持）
 	intermediateResources_.push_back(dxCommon_->UploadTextureData(textureData.resource.Get(), mipImages));
 
 	// SRV作成
-	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-	srvDesc.Format = textureData.metadata.format;
-	srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-	srvDesc.Texture2D.MipLevels = static_cast<UINT>(textureData.metadata.mipLevels);
-
-	dxCommon_->GetDevice()->CreateShaderResourceView(
-		textureData.resource.Get(), &srvDesc,
-		DirectXCommon::GetCPUDescriptorHandle(dxCommon_->GetSrvDescriptorHeap(), dxCommon_->GetDescriptorSizeSRV(), textureData.srvIndex));
+	srvManager_->CreateSRVForTexture2D(
+		textureData.srvIndex, textureData.resource.Get(),
+		textureData.metadata.format, static_cast<UINT>(textureData.metadata.mipLevels));
 
 	return textureIndex;
 }
@@ -84,8 +84,7 @@ void TextureManager::ReleaseIntermediateResources()
 D3D12_GPU_DESCRIPTOR_HANDLE TextureManager::GetSrvHandleGPU(uint32_t textureIndex) const
 {
 	assert(textureIndex < textureDatas_.size());
-	return DirectXCommon::GetGPUDescriptorHandle(
-		dxCommon_->GetSrvDescriptorHeap(), dxCommon_->GetDescriptorSizeSRV(), textureDatas_[textureIndex].srvIndex);
+	return srvManager_->GetGPUDescriptorHandle(textureDatas_[textureIndex].srvIndex);
 }
 
 const DirectX::TexMetadata& TextureManager::GetMetaData(uint32_t textureIndex) const

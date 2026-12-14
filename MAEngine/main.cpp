@@ -30,6 +30,8 @@
 #include"base/Logger.h"
 #include"utility/StringUtility.h"
 #include"base/TextureManager.h"
+#include"base/srvManager.h"
+#include"base/ImguiManager.h"
 #include"2d/SpriteCommon.h"
 #include"2d/Sprite.h"
 #include"3d/ModelTypes.h"
@@ -497,8 +499,19 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	ID3D12DescriptorHeap* srvDescriptorHeap = dxCommon->GetSrvDescriptorHeap();
 	const uint32_t descriptorSizeSRV = dxCommon->GetDescriptorSizeSRV();
 
+	// SRV管理の初期化（ImGui と TextureManager が同じ窓口から番号をもらう）
+	std::unique_ptr<SrvManager> srvManager = std::make_unique<SrvManager>();
+	srvManager->Initialize(dxCommon.get());
+
+	// ImGuiの初期化（SRVの0番を使う）
+	std::unique_ptr<ImGuiManager> imguiManager = std::make_unique<ImGuiManager>();
+	imguiManager->Initialize(winApp.get(), dxCommon.get(), srvManager.get());
+
+	// このファイルが直書きしているSRV番号(1〜16)を使用済みにしておく
+	srvManager->Reserve(17);
+
 	// テクスチャ一括管理・スプライト共通部の初期化
-	TextureManager::GetInstance()->Initialize(dxCommon.get());
+	TextureManager::GetInstance()->Initialize(dxCommon.get(), srvManager.get());
 	std::unique_ptr<SpriteCommon> spriteCommon = std::make_unique<SpriteCommon>();
 	spriteCommon->Initialize(dxCommon.get());
 
@@ -1094,25 +1107,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	D3D12_CPU_DESCRIPTOR_HANDLE samplerHandleCPU = samplerDescriptorHeap->GetCPUDescriptorHandleForHeapStart();
 	device->CreateSampler(&samplerDesc, samplerHandleCPU);
 
-#ifdef USE_IMGUI
-	IMGUI_CHECKVERSION();
-	ImGui::CreateContext();
-	ImGui::StyleColorsDark();
-
-	ImGui_ImplWin32_Init(winApp->GetHwnd());
-	ImGui_ImplDX12_Init(
-		device,
-		dxCommon->GetBackBufferCount(),
-		DXGI_FORMAT_R8G8B8A8_UNORM,
-		srvDescriptorHeap,
-		srvDescriptorHeap->GetCPUDescriptorHandleForHeapStart(),
-		srvDescriptorHeap->GetGPUDescriptorHandleForHeapStart()
-	);
-
-	ImGuiIO& io = ImGui::GetIO();
-	io.Fonts->Build();
-#endif
-
 	// --- 球体専用のマテリアルリソース作成 ---
 	Microsoft::WRL::ComPtr<ID3D12Resource> materialResourceSphere;
 	materialResourceSphere = dxCommon->CreateBufferResource((sizeof(Material) + 0xff) & ~0xff);
@@ -1216,7 +1210,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		fxKeepAlive.push_back(tex);
 		fxKeepAlive.push_back(inter);
 		return DirectXCommon::GetGPUDescriptorHandle(srvDescriptorHeap, descriptorSizeSRV, heapIndex);
-	};
+		};
 
 	D3D12_GPU_DESCRIPTOR_HANDLE texEdgeGPU = createFxTexture(LoadTexture("resources/beam_edge.png"), 5);
 	D3D12_GPU_DESCRIPTOR_HANDLE texWhiteGPU = createFxTexture(LoadTexture("resources/white.png"), 6);
@@ -1233,7 +1227,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		fx.data->padding[1] = 0.0f;
 		fx.data->uvTransform = MakeIdentity4x4();
 		return fx;
-	};
+		};
 
 	FxMaterial matBeamOuter = createFxMaterial({ 0.2f, 0.5f, 1.0f, 1.0f });  // 縁の帯(色はImGuiで変更)
 	FxMaterial matBeamMid = createFxMaterial({ 0.6f, 0.85f, 1.0f, 1.0f });   // 中間のグロー(色はImGuiで変更)
@@ -1271,7 +1265,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		device->CreateShaderResourceView(fxInstancingResource.Get(), &desc,
 			DirectXCommon::GetCPUDescriptorHandle(srvDescriptorHeap, descriptorSizeSRV, heapIndex));
 		return DirectXCommon::GetGPUDescriptorHandle(srvDescriptorHeap, descriptorSizeSRV, heapIndex);
-	};
+		};
 
 	D3D12_GPU_DESCRIPTOR_HANDLE srvBeamOuterGPU = createFxInstanceSrv(0, 1, 8);
 	D3D12_GPU_DESCRIPTOR_HANDLE srvBeamMidGPU = createFxInstanceSrv(kFxGlowOffset, kBeamGlowLayers, 9);
@@ -1300,7 +1294,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	std::mt19937 fxRandom(std::random_device{}());
 	auto randRange = [&](float minV, float maxV) {
 		return std::uniform_real_distribution<float>(minV, maxV)(fxRandom);
-	};
+		};
 	float sparkAccum = 0.0f;
 	float sparkRate = 200.0f;   // 毎秒の発生数
 	float sparkSpeed = 14.0f;
@@ -1409,9 +1403,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		}
 
 #ifdef USE_IMGUI
-		ImGui_ImplDX12_NewFrame();
-		ImGui_ImplWin32_NewFrame();
-		ImGui::NewFrame();
+		imguiManager->Begin();
 
 		// 操作説明(常に画面に表示しておく)
 		ImGui::SetNextWindowPos(ImVec2(10.0f, float(WinApp::kClientHeight) - 10.0f), ImGuiCond_Always, ImVec2(0.0f, 1.0f));
@@ -1810,9 +1802,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		sprite->Update();
 		sprite2->Update();
 
-#ifdef USE_IMGUI
-		ImGui::Render();
-#endif
+		imguiManager->End();
 		// 描画前処理
 		dxCommon->PreDraw();
 
@@ -1848,11 +1838,11 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 			auto drawFx = [&](const FxMaterial& mat, D3D12_GPU_DESCRIPTOR_HANDLE instanceSrv,
 				D3D12_GPU_DESCRIPTOR_HANDLE texture, UINT instanceCount) {
-				commandList->SetGraphicsRootConstantBufferView(0, mat.resource->GetGPUVirtualAddress());
-				commandList->SetGraphicsRootDescriptorTable(1, instanceSrv);
-				commandList->SetGraphicsRootDescriptorTable(2, texture);
-				commandList->DrawInstanced(UINT(planeVertices.size()), instanceCount, 0, 0);
-			};
+					commandList->SetGraphicsRootConstantBufferView(0, mat.resource->GetGPUVirtualAddress());
+					commandList->SetGraphicsRootDescriptorTable(1, instanceSrv);
+					commandList->SetGraphicsRootDescriptorTable(2, texture);
+					commandList->DrawInstanced(UINT(planeVertices.size()), instanceCount, 0, 0);
+				};
 
 			if (beamActive) {
 				drawFx(matBeamOuter, srvBeamOuterGPU, texEdgeGPU, 1);
@@ -1912,9 +1902,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			sprite2->Draw();
 		}
 
-#ifdef USE_IMGUI
-		ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), commandList);
-#endif
+		imguiManager->Draw();
 
 		// 描画後処理（Present・GPU待ち・FPS固定まで）
 		dxCommon->PostDraw();
@@ -1933,11 +1921,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	// 2. その後に音声データのメモリを安全に解放
 	SoundUnload(&soundData1);
 
-#ifdef USE_IMGUI
-	ImGui_ImplDX12_Shutdown();
-	ImGui_ImplWin32_Shutdown();
-	ImGui::DestroyContext();
-#endif
+	imguiManager->Finalize();
 
 	// 破棄順を明示する（Sprite → TextureManager → Input → DirectXCommon → WinApp）
 	sprite.reset();
@@ -1948,6 +1932,8 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	object3dCommon.reset();
 	ModelManager::GetInstance()->Finalize();
 	TextureManager::GetInstance()->Finalize();
+	imguiManager.reset();
+	srvManager.reset();
 	input.reset();
 
 	// DirectX基盤の解放（ComPtrのメンバは自動でReleaseされる）
